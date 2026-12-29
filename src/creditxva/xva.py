@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -171,3 +171,33 @@ def compute_irs_xva(cfg: XVAConfig) -> XVAResult:
         fva=fva,
         total_xva=cva - dva + fva,
     )
+
+
+@dataclass(frozen=True)
+class CVASensitivities:
+    """Common-Random-Numbers CVA hedging Greeks ($ per +1 bp bump)."""
+
+    cs01_cva: float  # d(CVA) / d(counterparty CDS spread +1bp)
+    dv01_cva: float  # d(CVA) / d(parallel interest rate +1bp)
+    vega_cva: float  # d(CVA) / d(Hull-White short-rate vol +1bp)
+
+
+def compute_cva_sensitivities(cfg: XVAConfig, bump_bps: float = 1.0) -> CVASensitivities:
+    """Computes CRN central finite-difference CVA hedging Greeks (CS01, DV01, IR Vega)."""
+    bp = bump_bps * 1e-4
+    lgd = 1.0 - cfg.recovery
+    dh = bp / max(lgd, 1e-6)  # +1bp CDS spread ~ +1bp / LGD hazard rate
+
+    cva_cs_up = compute_irs_xva(replace(cfg, cpty_hazard=cfg.cpty_hazard + dh)).cva
+    cva_cs_dn = compute_irs_xva(replace(cfg, cpty_hazard=max(cfg.cpty_hazard - dh, 1e-6))).cva
+    cs01_cva = (cva_cs_up - cva_cs_dn) / (2.0 * bump_bps)
+
+    cva_r_up = compute_irs_xva(replace(cfg, r0=cfg.r0 + bp)).cva
+    cva_r_dn = compute_irs_xva(replace(cfg, r0=cfg.r0 - bp)).cva
+    dv01_cva = (cva_r_up - cva_r_dn) / (2.0 * bump_bps)
+
+    cva_v_up = compute_irs_xva(replace(cfg, sigma=cfg.sigma + bp)).cva
+    cva_v_dn = compute_irs_xva(replace(cfg, sigma=max(cfg.sigma - bp, 1e-5))).cva
+    vega_cva = (cva_v_up - cva_v_dn) / (2.0 * bump_bps)
+
+    return CVASensitivities(cs01_cva=cs01_cva, dv01_cva=dv01_cva, vega_cva=vega_cva)

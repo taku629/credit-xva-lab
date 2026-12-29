@@ -7,7 +7,7 @@ import numpy as np
 from creditxva.cds import bootstrap_cds_curve, cds_risk_metrics, default_ig_cds_quotes
 from creditxva.copula import price_cdo_tranches, vasicek_loss_cdf
 from creditxva.merton import calibrate_merton_from_equity
-from creditxva.xva import XVAConfig, compute_irs_xva
+from creditxva.xva import XVAConfig, compute_cva_sensitivities, compute_irs_xva
 
 
 def test_cds_bootstrap_exact_repricing_and_risk_metrics() -> None:
@@ -61,3 +61,11 @@ def test_irs_xva_wwr_increases_cva_and_csa_reduces_cva() -> None:
     assert wwr.cva > 1.20 * base.cva
     # Zero-threshold CSA with 10-day MPOR must slash CVA by > 70%
     assert csa.cva < 0.30 * base.cva
+
+
+def test_cva_hedging_sensitivities_crn() -> None:
+    sens = compute_cva_sensitivities(XVAConfig(n_paths=2000, seed=42))
+    # Higher counterparty credit spread, higher rates (payer IRS), and higher rate vol all raise CVA
+    assert sens.cs01_cva > 1_000.0
+    assert sens.dv01_cva > 1_000.0
+    assert sens.vega_cva > 500.0
